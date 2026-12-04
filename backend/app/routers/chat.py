@@ -292,7 +292,12 @@ async def chat_stream(request: ChatRequest, current_user: any = Depends(get_curr
                     elif node_name == "research":
                         chunk["resources"] = node_output.get("resources", "")
                     elif node_name == "quiz":
-                        chunk["questions"] = node_output.get("questions", "")
+                        questions = node_output.get("questions", "")
+                        chunk["questions"] = (
+                            json_lib.dumps(questions)
+                            if isinstance(questions, (list, dict))
+                            else questions
+                        )
                     elif node_name == "evaluator":
                         chunk["feedback"] = node_output.get("feedback", "")
                     elif node_name == "roadmap":

@@ -8,6 +8,23 @@ interface ParsedQuestion {
   correctAnswer: number; // index in options
 }
 
+function parseCorrectAnswer(answer: unknown, options: string[]): number {
+  if (typeof answer === 'number' && Number.isInteger(answer)) {
+    return answer >= 0 && answer < options.length ? answer : -1;
+  }
+
+  if (typeof answer !== 'string') return -1;
+
+  const value = answer.trim();
+  const letter = value.match(/^([A-Z])(?:[).:\s]|$)/i);
+  if (letter) {
+    const index = letter[1].toUpperCase().charCodeAt(0) - 65;
+    return index < options.length ? index : -1;
+  }
+
+  return options.findIndex((option) => option.trim().toLowerCase() === value.toLowerCase());
+}
+
 interface FullPageQuizProps {
   onClose: () => void;
   data?: {
@@ -35,12 +52,17 @@ function parseQuestions(text: string): ParsedQuestion[] {
   try {
     const parsed = JSON.parse(text);
     if (Array.isArray(parsed)) {
-      return parsed.map((q: any, idx: number) => ({
-        id: String(idx),
-        question: q.question || q.text || `Question ${idx + 1}`,
-        options: q.options || q.choices || [],
-        correctAnswer: typeof q.correctAnswer === 'number' ? q.correctAnswer : (typeof q.correct_answer === 'number' ? q.correct_answer : 0),
-      }));
+      return parsed
+        .filter((q: any) => q && typeof q === 'object')
+        .map((q: any, idx: number) => {
+          const options = Array.isArray(q.options) ? q.options : Array.isArray(q.choices) ? q.choices : [];
+          return {
+            id: String(idx),
+            question: q.question || q.text || `Question ${idx + 1}`,
+            options,
+            correctAnswer: parseCorrectAnswer(q.correctAnswer ?? q.correct_answer, options),
+          };
+        });
     }
   } catch {
     // Not JSON, try text parsing
@@ -60,7 +82,7 @@ function parseQuestions(text: string): ParsedQuestion[] {
     const questionText = questionMatch ? questionMatch[1] : lines[0];
 
     const options: string[] = [];
-    let correctIdx = 0;
+    let correctIdx = -1;
     let isCoding = true;
 
     for (let i = 1; i < lines.length; i++) {

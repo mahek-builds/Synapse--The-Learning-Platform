@@ -206,18 +206,15 @@ export function ClaudeChat({
       let latestContent = '';
       let intent = '';
       let resources = '';
+      let pendingLine = '';
 
       // 5. Read chunks in a loop until the stream ends
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;  // stream finished
 
-        // Convert raw bytes → text string
-        const text = decoder.decode(value, { stream: true });
-
-        // SSE sends data like: "data: {"node":"teacher","explanation":"..."}\n\n"
-        // There can be multiple events in one chunk, so we split by lines
-        const lines = text.split('\n');
+        pendingLine += decoder.decode(value, { stream: !done });
+        const lines = pendingLine.split(/\r?\n/);
+        pendingLine = done ? '' : lines.pop() || '';
 
         for (const line of lines) {
           // Only process lines that start with "data: "
@@ -229,6 +226,14 @@ export function ClaudeChat({
           try {
             // 6. Parse the JSON chunk from this node
             const chunk = JSON.parse(payload);
+            if (chunk.error) {
+              console.error('Chat stream error:', chunk.error);
+              latestContent = 'The AI could not generate a response. Please try again.';
+              setMessages((prev) =>
+                prev.map((m) => m.id === aiMessageId ? { ...m, content: latestContent } : m),
+              );
+              continue;
+            }
 
             // Track session ID and topic
             if (chunk.session_id) {
@@ -278,10 +283,19 @@ export function ClaudeChat({
                 )
               );
             }
-          } catch {
-            // Skip malformed chunks — sometimes partial data arrives
+          } catch (error) {
+            console.error('Unable to parse chat stream event:', error);
           }
         }
+
+        if (done) break;
+      }
+
+      if (!latestContent.trim() && !questions && !resources) {
+        latestContent = 'No response was received. Please try again.';
+        setMessages((prev) =>
+          prev.map((m) => m.id === aiMessageId ? { ...m, content: latestContent } : m),
+        );
       }
 
       // 8. Stream finished — handle session creation (same as before)
