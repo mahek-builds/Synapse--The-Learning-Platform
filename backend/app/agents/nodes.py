@@ -2,6 +2,7 @@ from app.agents.state import LearningState
 import json
 import re
 import asyncio
+from ddgs import DDGS
 from app.prompts.planner import PLANNER_PROMPT
 from app.prompts.teacher import TEACHER_PROMPT
 from app.prompts.research import RESEARCH_PROMPT
@@ -9,13 +10,23 @@ from app.prompts.synthesis import SYNTHESIS_PROMPT
 from app.prompts.quiz import QUIZ_PROMPT
 from app.prompts.roadmap import ROADMAP_PROMPT
 from app.prompts.chat import CHAT_PROMPT
-from langchain_community.tools import DuckDuckGoSearchResults
-
-
 from app.services.cohere_service import llm, llm_fast
 
 
 async def planner_node(state: LearningState):
+    if state.get("questions"):
+        try:
+            submitted_answers = json.loads(state["user_message"])
+        except (json.JSONDecodeError, TypeError):
+            submitted_answers = None
+        if isinstance(submitted_answers, list):
+            return {
+                "intent": "evaluate",
+                "topic": state.get("topic", ""),
+                "skill_level": state.get("skill_level", "beginner"),
+                "suggested_difficulty": state.get("suggested_difficulty", 0),
+                "needs_research": False,
+            }
 
     context_str = state.get("questions", "")
     prompt = PLANNER_PROMPT.format(
@@ -75,11 +86,21 @@ async def research_node(state: LearningState):
     search_error = ""
 
     try:
-        search = DuckDuckGoSearchResults(output_format="list", num_results=5)
-        results = await asyncio.wait_for(
-            asyncio.to_thread(search.run, query),
+        raw_results = await asyncio.wait_for(
+            asyncio.to_thread(
+                lambda: DDGS().text(query, max_results=5, backend="google")
+            ),
             timeout=15,
         )
+        results = [
+            {
+                "title": item.get("title", ""),
+                "url": item.get("href", ""),
+                "snippet": item.get("body", ""),
+            }
+            for item in raw_results
+            if isinstance(item, dict)
+        ]
     except asyncio.TimeoutError:
         results = []
         search_error = "Live search timed out."
@@ -167,7 +188,11 @@ async def evaluator_node(state: LearningState):
     answers = _parse_answers(state.get("user_message", ""))
     mcqs = [(i, q) for i, q in enumerate(questions) if isinstance(q, dict) and q.get("options")]
     total = len(mcqs)
-    score = sum(i < len(answers) and answers[i] == q.get("correctAnswer") for i, (_, q) in enumerate(mcqs))
+    score = sum(
+        question_index < len(answers)
+        and answers[question_index] == question.get("correctAnswer")
+        for question_index, question in mcqs
+    )
     percentage = round((score / total) * 100) if total else 0
 
     return {

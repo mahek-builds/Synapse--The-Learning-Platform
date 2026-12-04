@@ -28,6 +28,8 @@ def _latest_quiz_questions(session_id: str) -> list:
         return []
 
     metadata = latest.get("metadata") or {}
+    if metadata.get("intent") == "evaluate":
+        return []
     questions = metadata.get("questions", [])
     if isinstance(questions, str):
         try:

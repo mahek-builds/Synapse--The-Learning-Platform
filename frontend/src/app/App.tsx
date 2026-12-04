@@ -160,7 +160,7 @@ export default function App() {
   };
 
   const renderAuthenticatedApp = () => {
-    if (currentView === 'quiz') return <FullPageQuiz onClose={handleCloseFullPage} data={activeCardData} />;
+    if (currentView === 'quiz') return <FullPageQuiz onClose={handleCloseFullPage} data={activeCardData} sessionId={activeSessionId} />;
     if (currentView === 'explanation') return <FullPageExplanation onClose={handleCloseFullPage} data={activeCardData} />;
     if (currentView === 'diagram') return <FullPageDiagram onClose={handleCloseFullPage} />;
 

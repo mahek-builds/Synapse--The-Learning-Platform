@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
 import { ArrowRight, Eye, EyeOff } from 'lucide-react';
+import { authFetch, getStoredUserId } from '../utils/api';
 
 interface ParsedQuestion {
   id: string;
@@ -27,6 +28,7 @@ function parseCorrectAnswer(answer: unknown, options: string[]): number {
 
 interface FullPageQuizProps {
   onClose: () => void;
+  sessionId: string | null;
   data?: {
     title?: string;
     content?: string;
@@ -121,7 +123,7 @@ function parseQuestions(text: string): ParsedQuestion[] {
   return questions;
 }
 
-export function FullPageQuiz({ onClose, data }: FullPageQuizProps) {
+export function FullPageQuiz({ onClose, data, sessionId }: FullPageQuizProps) {
   const title = data?.title?.replace(/^Quiz:\s*/i, '') || 'Quiz';
   const content = data?.content || '';
 
@@ -134,6 +136,9 @@ export function FullPageQuiz({ onClose, data }: FullPageQuizProps) {
   const [codeAnswers, setCodeAnswers] = useState<Record<string, string>>({});
   const [answers, setAnswers] = useState<(number | null)[]>(Array(Math.max(questions.length, 1)).fill(null));
   const [showResults, setShowResults] = useState(false);
+  const [evaluationFeedback, setEvaluationFeedback] = useState('');
+  const [evaluationError, setEvaluationError] = useState('');
+  const [isEvaluating, setIsEvaluating] = useState(false);
 
   // --- Plain text quiz state ---
   const [showAnswers, setShowAnswers] = useState(false);
@@ -201,12 +206,46 @@ export function FullPageQuiz({ onClose, data }: FullPageQuizProps) {
   const codeAnswerForStep = codeAnswers[currentQuestion.id] || '';
   const isAnswered = isCodingQuestion ? !!codeAnswerForStep.trim() : selectedAnswer !== null;
 
+  const submitForEvaluation = async (submittedAnswers: (number | null)[]) => {
+    if (!sessionId) {
+      setEvaluationError('Could not submit answers: this quiz has no chat session.');
+      return;
+    }
+
+    setIsEvaluating(true);
+    setEvaluationError('');
+    try {
+      const response = await authFetch('/chat/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_id: getStoredUserId(),
+          session_id: sessionId,
+          message: JSON.stringify(submittedAnswers),
+        }),
+      });
+      if (!response.ok) {
+        throw new Error(`Evaluation request failed (${response.status})`);
+      }
+
+      const result = await response.json();
+      if (!result.feedback) throw new Error('Evaluator returned no score.');
+      setEvaluationFeedback(result.feedback);
+    } catch (error) {
+      console.error('Unable to evaluate quiz answers:', error);
+      setEvaluationError('Could not get the server evaluation. Please try again.');
+    } finally {
+      setIsEvaluating(false);
+    }
+  };
+
   const handleNext = () => {
     if (!isAnswered) return;
 
     if (isCodingQuestion) {
       if (isLastQuestion) {
         setShowResults(true);
+        void submitForEvaluation(answers);
       } else {
         setCurrentStep(currentStep + 1);
         setSelectedAnswer(null);
@@ -219,6 +258,7 @@ export function FullPageQuiz({ onClose, data }: FullPageQuizProps) {
 
       if (isLastQuestion) {
         setShowResults(true);
+        void submitForEvaluation(newAnswers);
       } else {
         setCurrentStep(currentStep + 1);
         setSelectedAnswer(null);
@@ -258,6 +298,15 @@ export function FullPageQuiz({ onClose, data }: FullPageQuizProps) {
               {percentage >= 80 ? 'Excellent work!' : percentage >= 60 ? 'Good job!' : 'Keep practicing!'}
             </p>
           </div>
+
+          {(isEvaluating || evaluationFeedback || evaluationError) && (
+            <div className="mb-8 rounded-xl border border-black/10 bg-white p-5 text-left">
+              <h3 className="mb-2 font-semibold text-[#1A1A1A]">Server evaluation</h3>
+              {isEvaluating && <p className="text-sm text-[#6B6B6B]">Checking your answers…</p>}
+              {evaluationFeedback && <p className="text-sm text-[#1A1A1A]">{evaluationFeedback}</p>}
+              {evaluationError && <p role="alert" className="text-sm text-red-600">{evaluationError}</p>}
+            </div>
+          )}
 
           {/* Coding solutions summary */}
           {questions.some(q => q.options.length === 0) && (
