@@ -6,7 +6,7 @@ class LearningState(TypedDict):
     # Inputs
     user_message: str
     user_id: str
-    skill_level: int
+    skill_level: str
     topic: str
     learning_history: list
 
@@ -20,7 +20,7 @@ class LearningState(TypedDict):
     explanation: str
     code_examples: str
     diagram: str
-    questions: list
+    questions: list[str]
     resources: list
     feedback: str
     xp_earned: int

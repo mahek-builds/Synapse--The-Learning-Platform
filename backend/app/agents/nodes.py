@@ -1,10 +1,10 @@
 from app.agents.state import LearningState
 import json
+import re
 from app.prompts.planner import PLANNER_PROMPT
 from app.prompts.teacher import TEACHER_PROMPT
 from app.prompts.research import RESEARCH_PROMPT
 from app.prompts.quiz import QUIZ_PROMPT
-from app.prompts.evaluator import EVALUATOR_PROMPT
 from app.prompts.roadmap import ROADMAP_PROMPT
 from app.prompts.chat import CHAT_PROMPT
 import asyncio
@@ -22,7 +22,7 @@ async def planner_node(state: LearningState):
         context=f"Pending Quiz:\n{context_str}" if context_str else "No pending quiz."
     )
 
-    response = await llm_fast.ainvoke(prompt)
+    response = await llm_fast.ainvoke(prompt) 
     
     try:
         content = response.content.strip()
@@ -92,20 +92,46 @@ async def quiz_node(state: LearningState):
     )
 
     response = await llm.ainvoke(prompt)
+    content = re.sub(r"^```(?:json)?\s*|\s*```$", "", response.content.strip(), flags=re.IGNORECASE)
+    try:
+        questions = json.loads(content)
+        if not isinstance(questions, list):
+            questions = [questions]
+    except json.JSONDecodeError:
+        questions = [q.strip() for q in content.split("\n\n") if q.strip()]
 
-    return {"questions": response.content}
+    return {"questions": questions}
+
+
+def _parse_quiz(questions):
+    if isinstance(questions, str):
+        try:
+            questions = json.loads(questions)
+        except json.JSONDecodeError:
+            return []
+    return questions if isinstance(questions, list) else []
+
+
+def _parse_answers(answer_text):
+    try:
+        answers = json.loads(answer_text)
+    except (json.JSONDecodeError, TypeError):
+        answers = [ord(a.upper()) - 65 for a in re.findall(r"\b[A-D]\b", str(answer_text))]
+    return [ord(a.upper()) - 65 if isinstance(a, str) and a.upper() in "ABCD" else a for a in answers] if isinstance(answers, list) else []
 
 
 async def evaluator_node(state: LearningState):
+    questions = _parse_quiz(state.get("questions", []))
+    answers = _parse_answers(state.get("user_message", ""))
+    mcqs = [(i, q) for i, q in enumerate(questions) if isinstance(q, dict) and q.get("options")]
+    total = len(mcqs)
+    score = sum(i < len(answers) and answers[i] == q.get("correctAnswer") for i, (_, q) in enumerate(mcqs))
+    percentage = round((score / total) * 100) if total else 0
 
-    prompt = EVALUATOR_PROMPT.format(
-        questions=state.get("questions", ""),
-        user_answers=state.get("user_message", "")
-    )
-
-    response = await llm.ainvoke(prompt)
-
-    return {"feedback": response.content}
+    return {
+        "feedback": f"Score: {score}/{total} ({percentage}%)",
+        "xp_earned": score * 10,
+    }
 
 
 async def roadmap_node(state: LearningState):

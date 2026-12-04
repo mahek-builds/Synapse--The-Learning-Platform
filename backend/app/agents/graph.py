@@ -43,7 +43,7 @@ def route(state: LearningState) -> list[str] | str:
         return "chat"
 
     if intent == "evaluate":
-        return "evaluator"
+        return "evaluate"
 
     if intent == "quiz":
         return ["quiz", "roadmap"]
