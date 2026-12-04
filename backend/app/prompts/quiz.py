@@ -11,12 +11,12 @@ Requirements:
 - Return valid JSON only, with no markdown or commentary
 - Use this exact shape:
   [
-    {
+    {{
       "question": "Question text",
       "options": ["A) Option", "B) Option", "C) Option", "D) Option"],
       "correctAnswer": 0,
       "explanation": "Why this answer is correct"
-    }
+    }}
   ]
 - correctAnswer must be the zero-based index of the correct options array item
 - Coding questions must use "options": [] and "correctAnswer": -1

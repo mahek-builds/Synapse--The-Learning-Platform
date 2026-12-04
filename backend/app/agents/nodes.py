@@ -1,6 +1,7 @@
 from app.agents.state import LearningState
 import json
 import re
+import asyncio
 from app.prompts.planner import PLANNER_PROMPT
 from app.prompts.teacher import TEACHER_PROMPT
 from app.prompts.research import RESEARCH_PROMPT
@@ -8,8 +9,7 @@ from app.prompts.synthesis import SYNTHESIS_PROMPT
 from app.prompts.quiz import QUIZ_PROMPT
 from app.prompts.roadmap import ROADMAP_PROMPT
 from app.prompts.chat import CHAT_PROMPT
-import asyncio
-from langchain_community.tools import DuckDuckGoSearchRun
+from langchain_community.tools import DuckDuckGoSearchResults
 
 
 from app.services.cohere_service import llm, llm_fast
@@ -74,8 +74,13 @@ async def research_node(state: LearningState):
     query = state.get("user_message", "").strip() or state["topic"]
 
     try:
-        search = DuckDuckGoSearchRun()
-        results = await asyncio.to_thread(search.run, query)
+        search = DuckDuckGoSearchResults(output_format="list", num_results=5)
+        results = await asyncio.wait_for(
+            asyncio.to_thread(search.run, query),
+            timeout=15,
+        )
+    except asyncio.TimeoutError:
+        return {"resources": f"Search timed out for: {query}"}
     except Exception as e:
         return {"resources": f"Search failed for '{query}': {e}"}
 
@@ -83,7 +88,7 @@ async def research_node(state: LearningState):
         prompt = RESEARCH_PROMPT.format(
             message=state["user_message"],
             topic=state["topic"],
-            search_results=results,
+            search_results=json.dumps(results, ensure_ascii=False),
         )
         response = await llm.ainvoke(prompt)
         return {"resources": response.content}
