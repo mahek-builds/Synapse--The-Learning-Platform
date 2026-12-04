@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 import logging
 from app.core.database import supabase
 
@@ -12,6 +12,18 @@ def is_valid_uuid(val):
         return True
     except ValueError:
         return False
+
+
+def _timestamp_key(value):
+    if not value:
+        return ""
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc).isoformat()
+    except ValueError:
+        return str(value)
 
 
 class ChatService:
@@ -77,9 +89,13 @@ class ChatService:
             return [payload]
 
     def get_sessions(self, user_id: str):
+        memory_sessions = [
+            session for session in self._sessions.values()
+            if session["user_id"] == user_id
+        ]
 
         if not is_valid_uuid(user_id):
-            return [s for s in self._sessions.values() if s["user_id"] == user_id]
+            return memory_sessions
 
         try:
             response = (
@@ -90,10 +106,29 @@ class ChatService:
                 .order("updated_at", desc=True)
                 .execute()
             )
-            return response.data
+            sessions_by_id = {
+                session["id"]: session
+                for session in response.data or []
+                if session.get("id")
+            }
+            for session in memory_sessions:
+                sessions_by_id.setdefault(session["id"], session)
+            return sorted(
+                sessions_by_id.values(),
+                key=lambda session: _timestamp_key(
+                    session.get("updated_at") or session.get("created_at")
+                ),
+                reverse=True,
+            )
         except Exception as e:
             logger.warning(f"Failed to get sessions from Supabase, using in-memory fallback: {e}")
-            return [s for s in self._sessions.values() if s["user_id"] == user_id]
+            return sorted(
+                memory_sessions,
+                key=lambda session: _timestamp_key(
+                    session.get("updated_at") or session.get("created_at")
+                ),
+                reverse=True,
+            )
 
     def get_session(self, session_id: str):
 
@@ -186,9 +221,13 @@ class ChatService:
             return [payload]
 
     def get_messages(self, session_id: str):
+        memory_messages = [
+            message for message in self._messages
+            if message["session_id"] == session_id
+        ]
 
         if not is_valid_uuid(session_id):
-            return [m for m in self._messages if m["session_id"] == session_id]
+            return memory_messages
 
         try:
             response = (
@@ -198,10 +237,33 @@ class ChatService:
                 .eq("session_id", session_id)
                 .execute()
             )
-            return response.data
+            messages_by_key = {
+                (
+                    message.get("session_id"),
+                    message.get("sender"),
+                    message.get("content"),
+                    _timestamp_key(message.get("created_at")),
+                ): message
+                for message in response.data or []
+            }
+            for message in memory_messages:
+                key = (
+                    message.get("session_id"),
+                    message.get("sender"),
+                    message.get("content"),
+                    _timestamp_key(message.get("created_at")),
+                )
+                messages_by_key.setdefault(key, message)
+            return sorted(
+                messages_by_key.values(),
+                key=lambda message: _timestamp_key(message.get("created_at")),
+            )
         except Exception as e:
             logger.warning(f"Failed to get messages from Supabase, using in-memory fallback: {e}")
-            return [m for m in self._messages if m["session_id"] == session_id]
+            return sorted(
+                memory_messages,
+                key=lambda message: _timestamp_key(message.get("created_at")),
+            )
 
 
 chat_service = ChatService()

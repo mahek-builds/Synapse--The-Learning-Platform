@@ -65,6 +65,9 @@ export function ClaudeChat({
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
+  const [historyRetry, setHistoryRetry] = useState(0);
   const [userId] = useState<string>(getStoredUserId);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -89,16 +92,23 @@ export function ClaudeChat({
   useEffect(() => {
     if (!sessionId) {
       setMessages([]);
+      setHistoryLoading(false);
+      setHistoryError(false);
       return;
     }
 
     // Skip fetch if we just handled a response locally (avoids race condition)
     if (skipNextFetchRef.current) {
       skipNextFetchRef.current = false;
+      setHistoryLoading(false);
+      setHistoryError(false);
       return;
     }
 
     let cancelled = false;
+    setMessages([]);
+    setHistoryLoading(true);
+    setHistoryError(false);
     authFetch(`/chat/messages/${sessionId}`)
       .then((response) => {
         if (!response.ok) throw new Error('Unable to load messages');
@@ -132,12 +142,20 @@ export function ClaudeChat({
           );
         }
       })
-      .catch((error) => console.error('Unable to load messages:', error));
+      .catch((error) => {
+        if (!cancelled) {
+          setHistoryError(true);
+          console.error('Unable to load messages:', error);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setHistoryLoading(false);
+      });
 
     return () => {
       cancelled = true;
     };
-  }, [sessionId]);
+  }, [sessionId, historyRetry]);
 
   // ── SSE STREAMING handleSend ──────────────────────────────────
   // Instead of:  fetch → wait for EVERYTHING → show response
@@ -348,7 +366,19 @@ export function ClaudeChat({
       {/* Messages */}
       <div className="flex-1 overflow-auto">
         <div className="mx-auto max-w-[680px] px-6 py-8">
-          {messages.length === 0 ? (
+          {historyLoading ? (
+            <p className="py-8 text-center text-sm text-[#6B6B6B]">Loading previous chat...</p>
+          ) : historyError ? (
+            <div className="py-8 text-center" role="alert">
+              <p className="mb-3 text-sm text-red-600">Could not load this chat.</p>
+              <button
+                onClick={() => setHistoryRetry((attempt) => attempt + 1)}
+                className="rounded-lg border border-black/10 px-4 py-2 text-sm hover:bg-black/5"
+              >
+                Try again
+              </button>
+            </div>
+          ) : messages.length === 0 ? (
             <div className="flex min-h-[60vh] flex-col items-center justify-center text-center">
               <div className="mb-6 flex size-16 items-center justify-center rounded-2xl bg-gradient-to-br from-[#6366F1] to-[#EC4899]">
                 <span className="text-2xl font-bold text-white">S</span>

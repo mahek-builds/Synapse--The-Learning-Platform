@@ -26,6 +26,8 @@ export default function App() {
   const [showProfile, setShowProfile] = useState(false);
   const [currentView, setCurrentView] = useState<'chat' | 'quiz' | 'explanation' | 'diagram'>('chat');
   const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [sessionsError, setSessionsError] = useState(false);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [activeCardData, setActiveCardData] = useState<any>(null);
   const [userProfile, setUserProfile] = useState<{ name: string; email: string } | null>(() => {
@@ -35,6 +37,8 @@ export default function App() {
   });
 
   const loadSessions = useCallback(async () => {
+    setSessionsLoading(true);
+    setSessionsError(false);
     try {
       const response = await authFetch(`/chat/sessions/${getStoredUserId()}`);
       if (!response.ok) throw new Error('Unable to load conversations');
@@ -45,7 +49,10 @@ export default function App() {
         timestamp: new Date(session.updated_at || session.created_at || Date.now()),
       })));
     } catch (error) {
+      setSessionsError(true);
       console.error('Unable to load chat sessions:', error);
+    } finally {
+      setSessionsLoading(false);
     }
   }, []);
 
@@ -170,6 +177,9 @@ export default function App() {
           onNewChat={handleNewChat}
           onProfileClick={() => setShowProfile(true)}
           sessions={sessions}
+          sessionsLoading={sessionsLoading}
+          sessionsError={sessionsError}
+          onRetrySessions={loadSessions}
           activeSessionId={activeSessionId}
           onSelectSession={setActiveSessionId}
           onDeleteSession={handleDeleteSession}

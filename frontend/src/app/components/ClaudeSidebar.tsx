@@ -11,6 +11,9 @@ export function ClaudeSidebar({
   onNewChat,
   onProfileClick,
   sessions,
+  sessionsLoading,
+  sessionsError,
+  onRetrySessions,
   activeSessionId,
   onSelectSession,
   onDeleteSession,
@@ -19,6 +22,9 @@ export function ClaudeSidebar({
   onNewChat: () => void;
   onProfileClick: () => void;
   sessions: ChatSession[];
+  sessionsLoading: boolean;
+  sessionsError: boolean;
+  onRetrySessions: () => void;
   activeSessionId: string | null;
   onSelectSession: (sessionId: string) => void;
   onDeleteSession: (sessionId: string) => void;
@@ -31,12 +37,18 @@ export function ClaudeSidebar({
   yesterday.setDate(yesterday.getDate() - 1);
   const lastWeek = new Date(today);
   lastWeek.setDate(lastWeek.getDate() - 7);
-  const groups = { Today: [] as ChatSession[], Yesterday: [] as ChatSession[], 'Last 7 Days': [] as ChatSession[] };
+  const groups = {
+    Today: [] as ChatSession[],
+    Yesterday: [] as ChatSession[],
+    'Last 7 Days': [] as ChatSession[],
+    Older: [] as ChatSession[],
+  };
 
   sessions.forEach((session) => {
     if (session.timestamp.toDateString() === today.toDateString()) groups.Today.push(session);
     else if (session.timestamp.toDateString() === yesterday.toDateString()) groups.Yesterday.push(session);
     else if (session.timestamp >= lastWeek) groups['Last 7 Days'].push(session);
+    else groups.Older.push(session);
   });
 
   const handleDelete = (sessionId: string) => {
@@ -62,6 +74,17 @@ export function ClaudeSidebar({
       </div>
 
       <div className="flex-1 overflow-auto px-3">
+        {sessionsLoading && (
+          <p className="px-2 py-2 text-sm text-[#6B6B6B]">Loading previous chats...</p>
+        )}
+        {sessionsError && (
+          <div className="px-2 py-2 text-sm text-red-600" role="alert">
+            <p>Could not load previous chats.</p>
+            <button onClick={onRetrySessions} className="mt-1 underline">
+              Try again
+            </button>
+          </div>
+        )}
         {Object.entries(groups).map(([group, items]) => items.length > 0 && (
           <div key={group} className="mb-4">
             <h3 className="mb-1 px-2 text-xs font-medium text-[#6B6B6B]">{group}</h3>
