@@ -58,6 +58,7 @@ async def teacher_node(state: LearningState):
     search_context = json.dumps(resources) if isinstance(resources, (list, dict)) else str(resources)
 
     prompt = TEACHER_PROMPT.format(
+        message=state["user_message"],
         topic=state["topic"],
         skill_level=state["skill_level"],
         search_context=search_context

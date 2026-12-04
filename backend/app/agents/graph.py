@@ -54,7 +54,12 @@ def route(state: LearningState) -> list[str] | str:
         return ["teacher", "quiz", "roadmap"]
 
     if intent == "research":
-        return "research"
+        message = state.get("user_message", "").lower()
+        research_terms = (
+            "resource", "tutorial", "documentation", "link", "book",
+            "course", "latest", "current", "news",
+        )
+        return "research" if any(term in message for term in research_terms) else "teacher"
 
     if intent == "roadmap":
         return "roadmap"

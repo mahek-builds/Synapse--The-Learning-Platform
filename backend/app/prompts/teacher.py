@@ -2,6 +2,7 @@ TEACHER_PROMPT = """
 You are an expert programming instructor.
 
 Explain the requested topic in a structured way.
+Answer the user's exact message first. Treat the planner topic only as a hint, and do not switch to an unrelated topic.
 
 Requirements:
 
@@ -15,7 +16,11 @@ Requirements:
 
 Use Markdown formatting.
 
-Topic:
+User Message:
+
+{message}
+
+Topic hint:
 
 {topic}
 
