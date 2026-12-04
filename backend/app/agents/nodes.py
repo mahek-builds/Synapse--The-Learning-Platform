@@ -72,6 +72,7 @@ async def teacher_node(state: LearningState):
 
 async def research_node(state: LearningState):
     query = state.get("user_message", "").strip() or state["topic"]
+    search_error = ""
 
     try:
         search = DuckDuckGoSearchResults(output_format="list", num_results=5)
@@ -80,18 +81,24 @@ async def research_node(state: LearningState):
             timeout=15,
         )
     except asyncio.TimeoutError:
-        return {"resources": f"Search timed out for: {query}"}
+        results = []
+        search_error = "Live search timed out."
     except Exception as e:
-        return {"resources": f"Search failed for '{query}': {e}"}
+        results = []
+        search_error = f"Live search is unavailable: {e}"
 
     if state.get("intent") == "research":
         prompt = RESEARCH_PROMPT.format(
             message=state["user_message"],
             topic=state["topic"],
-            search_results=json.dumps(results, ensure_ascii=False),
+            search_results=json.dumps(results, ensure_ascii=False) or "[]",
+            search_status=search_error or "Search completed.",
         )
         response = await llm.ainvoke(prompt)
         return {"resources": response.content}
+
+    if search_error:
+        return {"resources": f"{search_error} The explanation will be provided without live verification."}
 
     resources = results
     return {"resources": resources}
