@@ -18,6 +18,25 @@ router = APIRouter(
 )
 
 
+def _latest_quiz_questions(session_id: str) -> list:
+    messages = chat_service.get_messages(session_id)
+    if not messages:
+        return []
+
+    latest = max(messages, key=lambda message: str(message.get("created_at") or ""))
+    if latest.get("sender") != "ai":
+        return []
+
+    metadata = latest.get("metadata") or {}
+    questions = metadata.get("questions", [])
+    if isinstance(questions, str):
+        try:
+            questions = json_lib.loads(questions)
+        except json_lib.JSONDecodeError:
+            return []
+    return questions if isinstance(questions, list) else []
+
+
 @router.post("/", response_model=ChatResponse)
 async def chat(request: ChatRequest, current_user: any = Depends(get_current_user)):
     user_id_from_token = getattr(current_user, "id", None)
@@ -49,6 +68,8 @@ async def chat(request: ChatRequest, current_user: any = Depends(get_current_use
             "created_at": datetime.utcnow().isoformat()
         })
 
+    pending_questions = await asyncio.to_thread(_latest_quiz_questions, session_id)
+
     asyncio.create_task(asyncio.to_thread(chat_service.save_message, {
         "session_id": session_id,
         "sender": "user",
@@ -69,7 +90,7 @@ async def chat(request: ChatRequest, current_user: any = Depends(get_current_use
         explanation="",
         code_examples="",
         diagram="",
-        questions=[],
+        questions=pending_questions,
         resources=[],
         feedback="",
         xp_earned=0,
@@ -132,7 +153,7 @@ async def chat(request: ChatRequest, current_user: any = Depends(get_current_use
         }
         await asyncio.to_thread(chat_service.update_session, session_id, update_data)
 
-    asyncio.create_task(asyncio.to_thread(chat_service.save_message, {
+    await asyncio.to_thread(chat_service.save_message, {
         "session_id": session_id,
         "sender": "ai",
         "content": response_text,
@@ -148,7 +169,7 @@ async def chat(request: ChatRequest, current_user: any = Depends(get_current_use
             "suggested_path": suggested_path,
         },
         "created_at": datetime.utcnow().isoformat()
-    }))
+    })
 
     return {
         "session_id": session_id,
@@ -242,6 +263,8 @@ async def chat_stream(request: ChatRequest, current_user: any = Depends(get_curr
             "created_at": datetime.utcnow().isoformat()
         })
 
+    pending_questions = await asyncio.to_thread(_latest_quiz_questions, session_id)
+
     # ── Save user message (fire-and-forget) ──────────────────────
     asyncio.create_task(asyncio.to_thread(chat_service.save_message, {
         "session_id": session_id,
@@ -259,7 +282,7 @@ async def chat_stream(request: ChatRequest, current_user: any = Depends(get_curr
         learning_history=[], intent="",
         suggested_difficulty=0, needs_research=False,
         explanation="", code_examples="", diagram="",
-        questions=[], resources=[],
+        questions=pending_questions, resources=[],
         feedback="", xp_earned=0,
         suggested_path=[], response_chunks=[]
     )
@@ -287,7 +310,7 @@ async def chat_stream(request: ChatRequest, current_user: any = Depends(get_curr
                     if node_name == "planner":
                         chunk["intent"] = node_output.get("intent", "")
                         chunk["topic"] = node_output.get("topic", "")
-                    elif node_name == "teacher":
+                    elif node_name in ("teacher", "synthesis"):
                         chunk["explanation"] = node_output.get("explanation", "")
                     elif node_name == "research":
                         chunk["resources"] = node_output.get("resources", "")
@@ -335,7 +358,7 @@ async def chat_stream(request: ChatRequest, current_user: any = Depends(get_curr
             return str(val) if val else ""
 
         # Save AI message (fire-and-forget is fine here)
-        asyncio.create_task(asyncio.to_thread(chat_service.save_message, {
+        await asyncio.to_thread(chat_service.save_message, {
             "session_id": session_id,
             "sender": "ai",
             "content": response_text,
@@ -351,7 +374,7 @@ async def chat_stream(request: ChatRequest, current_user: any = Depends(get_curr
                 "suggested_path": to_str(accumulated.get("suggested_path", "")),
             },
             "created_at": datetime.utcnow().isoformat()
-        }))
+        })
 
         # Update session topic AND title — await so it's saved
         # before the frontend fetches the sessions list

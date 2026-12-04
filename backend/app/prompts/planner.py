@@ -17,6 +17,12 @@ Possible intents:
 - evaluate (for grading a quiz, checking user's answers, or evaluating their submitted work. If there is a pending quiz in the context, strongly assume the user is answering it!)
 - chat (for casual talk, greetings, simple words like "hi", or off-topic conversation)
 
+Routing rules:
+- Use "teacher" when the user wants a concept taught or explained, including step-by-step lessons and examples.
+- Use "research" for direct factual questions that need current or source-backed information, or when the user asks to find/recommend resources.
+- Use "needs_research" with "teacher" when an explanation needs current facts; research will provide context before teaching.
+- Do not use "research" for ordinary conceptual teaching, and do not use "teacher" instead of directly answering a factual research question.
+
 Return ONLY JSON.
 
 Example:

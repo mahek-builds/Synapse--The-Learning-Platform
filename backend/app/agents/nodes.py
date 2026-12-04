@@ -4,6 +4,7 @@ import re
 from app.prompts.planner import PLANNER_PROMPT
 from app.prompts.teacher import TEACHER_PROMPT
 from app.prompts.research import RESEARCH_PROMPT
+from app.prompts.synthesis import SYNTHESIS_PROMPT
 from app.prompts.quiz import QUIZ_PROMPT
 from app.prompts.roadmap import ROADMAP_PROMPT
 from app.prompts.chat import CHAT_PROMPT
@@ -70,26 +71,54 @@ async def teacher_node(state: LearningState):
 
 
 async def research_node(state: LearningState):
-    # We search for the topic along with "tutorials resources" to get helpful links
-    query = f"Learn {state['topic']} tutorials and resources"
-    
+    query = state.get("user_message", "").strip() or state["topic"]
+
     try:
-        # 1. Initialize the free DuckDuckGo search tool
         search = DuckDuckGoSearchRun()
-        # 2. Run the search in a separate thread so it doesn't block FastAPI
         results = await asyncio.to_thread(search.run, query)
-        resources = results
     except Exception as e:
-        # Fallback if search fails (e.g. rate limits or network issues)
-        resources = f"Here are some resources on {state['topic']}. (Search failed: {str(e)})"
+        return {"resources": f"Search failed for '{query}': {e}"}
+
+    if state.get("intent") == "research":
+        prompt = RESEARCH_PROMPT.format(
+            message=state["user_message"],
+            topic=state["topic"],
+            search_results=results,
+        )
+        response = await llm.ainvoke(prompt)
+        return {"resources": response.content}
+
+    resources = results
     return {"resources": resources}
+
+
+async def synthesis_node(state: LearningState):
+    results = state.get("resources", "")
+    if isinstance(results, (list, dict)):
+        results = json.dumps(results)
+
+    prompt = SYNTHESIS_PROMPT.format(
+        message=state["user_message"],
+        topic=state["topic"],
+        explanation=state.get("explanation", ""),
+        search_results=results,
+    )
+    response = await llm.ainvoke(prompt)
+    return {"explanation": response.content}
 
 
 async def quiz_node(state: LearningState):
 
+    learning_material = "\n\n".join(
+        str(value)
+        for value in (state.get("explanation", ""), state.get("resources", ""))
+        if value
+    ) or "No additional learning material."
+
     prompt = QUIZ_PROMPT.format(
         topic=state["topic"],
-        difficulty=state["suggested_difficulty"]
+        difficulty=state["suggested_difficulty"],
+        learning_material=learning_material,
     )
 
     response = await llm.ainvoke(prompt)

@@ -29,4 +29,8 @@ Topic:
 Difficulty:
 
 {difficulty}
+
+Base the questions and correct answers on this learning material:
+
+{learning_material}
 """

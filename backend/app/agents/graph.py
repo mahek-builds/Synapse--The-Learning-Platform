@@ -5,6 +5,7 @@ from app.agents.nodes import (
     planner_node,
     teacher_node,
     research_node,
+    synthesis_node,
     quiz_node,
     evaluator_node,
     roadmap_node,
@@ -20,6 +21,7 @@ builder = StateGraph(LearningState)
 builder.add_node("planner", planner_node)
 builder.add_node("teacher", teacher_node)
 builder.add_node("research", research_node)
+builder.add_node("synthesis", synthesis_node)
 builder.add_node("quiz", quiz_node)
 builder.add_node("evaluator", evaluator_node)
 builder.add_node("roadmap", roadmap_node)
@@ -45,21 +47,19 @@ def route(state: LearningState) -> list[str] | str:
     if intent == "evaluate":
         return "evaluate"
 
+    if intent == "quiz" and needs_research:
+        return ["teacher", "research", "roadmap"]
+
     if intent == "quiz":
         return ["quiz", "roadmap"]
 
     if intent == "teacher":
         if needs_research:
-            return "research"
-        return ["teacher", "quiz", "roadmap"]
+            return ["teacher", "research", "roadmap"]
+        return ["teacher", "roadmap"]
 
     if intent == "research":
-        message = state.get("user_message", "").lower()
-        research_terms = (
-            "resource", "tutorial", "documentation", "link", "book",
-            "course", "latest", "current", "news",
-        )
-        return "research" if any(term in message for term in research_terms) else "teacher"
+        return "research"
 
     if intent == "roadmap":
         return "roadmap"
@@ -87,30 +87,26 @@ builder.add_conditional_edges(
 builder.add_edge("chat", END)
 
 
-# Parallel Branch Endpoints transition to END (Fan-In)
-builder.add_edge("teacher", END)
+def route_after_teacher(state: LearningState) -> str:
+    return "end" if state.get("needs_research") else "quiz"
+
+
+builder.add_conditional_edges(
+    "teacher",
+    route_after_teacher,
+    {"quiz": "quiz", "end": END},
+)
+builder.add_edge(["teacher", "research"], "synthesis")
+builder.add_edge("synthesis", "quiz")
 builder.add_edge("quiz", END)
 builder.add_edge("roadmap", END)
 builder.add_edge("evaluator", END)
 
 
-def route_after_research(state: LearningState) -> list[str] | str:
-    intent = state.get("intent", "").lower()
-    if intent == "teacher":
-        return ["teacher", "quiz", "roadmap"]
-    if intent == "quiz":
-        return ["quiz", "roadmap"]
-    return ["quiz", "roadmap"]
-
-# Conditional routing after research
 builder.add_conditional_edges(
     "research",
-    route_after_research,
-    {
-        "teacher": "teacher",
-        "quiz": "quiz",
-        "roadmap": "roadmap"
-    }
+    lambda state: "end",
+    {"end": END},
 )
 
 
