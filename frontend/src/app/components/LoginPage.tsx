@@ -1,25 +1,57 @@
 import { useState } from 'react';
 import { Brain, Mail, Lock, ArrowRight } from 'lucide-react';
-import { GoogleLogin } from '@react-oauth/google';
 import { Link } from 'react-router-dom';
 import ReCAPTCHA from 'react-google-recaptcha';
+import { getSupabaseClient } from '../lib/supabase';
 
 const recaptchaSiteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY;
 
-export function LoginPage({ onLogin }: { onLogin: (email: string) => void }) {
+export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (recaptchaSiteKey && !captchaToken) {
-      alert('Please complete the CAPTCHA');
+      setErrorMessage('Please complete the CAPTCHA.');
       return;
     }
 
-    onLogin(email);
+    setErrorMessage('');
+    setIsSubmitting(true);
+    try {
+      const { error } = await getSupabaseClient().auth.signInWithPassword({
+        email: email.trim(),
+        password,
+        options: { captchaToken: captchaToken ?? undefined },
+      });
+      if (error) throw error;
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Unable to sign in.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setErrorMessage('');
+    setIsSubmitting(true);
+    try {
+      const { error } = await getSupabaseClient().auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: window.location.origin,
+        },
+      });
+      if (error) throw error;
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Unable to sign in with Google.');
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -93,11 +125,16 @@ export function LoginPage({ onLogin }: { onLogin: (email: string) => void }) {
               </div>
             )}
 
+            {errorMessage && (
+              <p role="alert" className="text-sm text-red-600">{errorMessage}</p>
+            )}
+
             <button
               type="submit"
-              className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-violet-600 to-pink-500 px-6 py-3 font-medium text-white shadow-lg transition-all hover:shadow-xl"
+              disabled={isSubmitting}
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-violet-600 to-pink-500 px-6 py-3 font-medium text-white shadow-lg transition-all hover:shadow-xl disabled:cursor-not-allowed disabled:opacity-60"
             >
-              Sign In
+              {isSubmitting ? 'Signing in...' : 'Sign In'}
               <ArrowRight className="size-5" />
             </button>
           </form>
@@ -108,35 +145,14 @@ export function LoginPage({ onLogin }: { onLogin: (email: string) => void }) {
             <div className="h-px flex-1 bg-slate-200" />
           </div>
 
-          <div className="flex justify-center">
-            <GoogleLogin
-              onSuccess={(credentialResponse) => {
-                if (!captchaToken) {
-                  alert('Please complete the CAPTCHA first');
-                  return;
-                }
-
-                console.log('Google login success', credentialResponse);
-                const token = credentialResponse.credential;
-                let email = "google-user@example.com";
-                if (token) {
-                  try {
-                    const payload = JSON.parse(atob(token.split('.')[1]));
-                    if (payload.email) email = payload.email;
-                  } catch (e) {
-                    console.error(e);
-                  }
-                }
-                onLogin(email);
-              }}
-              onError={() => {
-                console.log('Google login failed');
-              }}
-              text="signin_with"
-              shape="rectangular"
-              width="320"
-            />
-          </div>
+          <button
+            type="button"
+            onClick={handleGoogleSignIn}
+            disabled={isSubmitting}
+            className="w-full rounded-lg border border-slate-300 px-6 py-3 font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            Continue with Google
+          </button>
 
           <p className="mt-6 text-center text-sm text-slate-600">
             Don't have an account?{' '}

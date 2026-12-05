@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     SUPABASE_URL:str
     SUPABASE_KEY:str
     SUPABASE_JWT_SECRET:str
-    DEVELOPMENT_MODE:bool = True
+    DEVELOPMENT_MODE: bool = False
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,
         env_file_encoding="utf-8",

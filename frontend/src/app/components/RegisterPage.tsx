@@ -2,30 +2,54 @@ import { useState } from 'react';
 import { Brain, Mail, Lock, User, ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import ReCAPTCHA from 'react-google-recaptcha';
+import { getSupabaseClient } from '../lib/supabase';
 
 const recaptchaSiteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY;
 
-export function RegisterPage({ onRegister }: { onRegister: (name: string, email: string) => void }) {
+export function RegisterPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState('');
+  const [notice, setNotice] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (password !== confirmPassword) {
-      alert('Passwords do not match!');
+      setErrorMessage('Passwords do not match.');
       return;
     }
 
     if (recaptchaSiteKey && !captchaToken) {
-      alert('Please complete the CAPTCHA');
+      setErrorMessage('Please complete the CAPTCHA.');
       return;
     }
 
-    onRegister(name, email);
+    setErrorMessage('');
+    setNotice('');
+    setIsSubmitting(true);
+    try {
+      const { data, error } = await getSupabaseClient().auth.signUp({
+        email: email.trim(),
+        password,
+        options: {
+          data: { full_name: name.trim() },
+          captchaToken: captchaToken ?? undefined,
+        },
+      });
+      if (error) throw error;
+      if (!data.session) {
+        setNotice('Account created. Check your email to confirm your address, then sign in.');
+      }
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Unable to create your account.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -166,11 +190,19 @@ export function RegisterPage({ onRegister }: { onRegister: (name: string, email:
               </p>
             )}
 
+            {errorMessage && (
+              <p role="alert" className="text-sm text-red-600">{errorMessage}</p>
+            )}
+            {notice && (
+              <p role="status" className="text-sm text-green-700">{notice}</p>
+            )}
+
             <button
               type="submit"
-              className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-violet-600 to-pink-500 px-6 py-3 font-medium text-white shadow-lg transition-all hover:shadow-xl"
+              disabled={isSubmitting}
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-violet-600 to-pink-500 px-6 py-3 font-medium text-white shadow-lg transition-all hover:shadow-xl disabled:cursor-not-allowed disabled:opacity-60"
             >
-              Create Account
+              {isSubmitting ? 'Creating account...' : 'Create Account'}
               <ArrowRight className="size-5" />
             </button>
           </form>

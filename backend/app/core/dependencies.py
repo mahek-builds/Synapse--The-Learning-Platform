@@ -1,6 +1,6 @@
 from fastapi import Depends, HTTPException, status, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from jose import jwt
+from jose import JWTError, jwt
 from types import SimpleNamespace
 from app.core.config import settings
 
@@ -14,18 +14,24 @@ async def get_current_user(request: Request, credentials: HTTPAuthorizationCrede
                 token,
                 settings.SUPABASE_JWT_SECRET,
                 algorithms=["HS256"],
-                options={"verify_aud": False}
+                audience="authenticated",
+                issuer=f"{settings.SUPABASE_URL.rstrip('/')}/auth/v1",
             )
-            user_id = payload.get("sub")
-            if user_id:
-                return SimpleNamespace(id=user_id, email=payload.get("email"), payload=payload, is_mock=False)
-        except Exception as e:
-            if not settings.DEVELOPMENT_MODE:
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail=f"Invalid or expired token: {str(e)}",
-                    headers={"WWW-Authenticate": "Bearer"},
-                )
+        except JWTError:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or expired access token",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+        user_id = payload.get("sub")
+        if not user_id or payload.get("role") != "authenticated":
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Access token has no authenticated user identity",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        return SimpleNamespace(id=user_id, email=payload.get("email"), payload=payload, is_mock=False)
 
     if settings.DEVELOPMENT_MODE:
         # Extract user_id dynamically from path, query, or json body

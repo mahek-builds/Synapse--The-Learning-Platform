@@ -32,7 +32,11 @@ def update_profile(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not authorized to access this resource"
         )
-    return user_service.update_profile(user_id, data)
+    return user_service.update_profile(
+        user_id,
+        data,
+        email=getattr(current_user, "email", None),
+    )
 
 
 @router.get("/{user_id}/stats")

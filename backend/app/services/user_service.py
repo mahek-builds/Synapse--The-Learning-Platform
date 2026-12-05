@@ -31,12 +31,14 @@ class UserService:
         except Exception:
             return None
 
-    def update_profile(self, user_id: str, data: UserUpdate):
+    def update_profile(self, user_id: str, data: UserUpdate, email: str | None = None):
 
         if not is_valid_uuid(user_id):
             return None
 
         update_payload = data.dict(exclude_none=True)
+        if email:
+            update_payload["email"] = email
 
         try:
             existing = (

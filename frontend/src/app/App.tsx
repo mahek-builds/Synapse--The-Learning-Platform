@@ -8,7 +8,8 @@ import { FullPageExplanation } from './components/FullPageExplanation';
 import { FullPageDiagram } from './components/FullPageDiagram';
 import { LoginPage } from './components/LoginPage';
 import { RegisterPage } from './components/RegisterPage';
-import { getStoredUserId, authFetch, getDeterministicUUID } from './utils/api';
+import { getStoredUserId, authFetch } from './utils/api';
+import { supabase } from './lib/supabase';
 
 interface ApiSession {
   id: string;
@@ -20,9 +21,13 @@ interface ApiSession {
 
 
 export default function App() {
-  const [isAuthenticated, setIsAuthenticated] = useState(() => {
-    return window.localStorage.getItem('synapse_authenticated') === 'true';
-  });
+  const [authUser, setAuthUser] = useState<{
+    id: string;
+    email?: string;
+    user_metadata?: Record<string, unknown>;
+  } | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const isAuthenticated = Boolean(authUser);
   const [showProfile, setShowProfile] = useState(false);
   const [currentView, setCurrentView] = useState<'chat' | 'quiz' | 'explanation' | 'diagram'>('chat');
   const [sessions, setSessions] = useState<ChatSession[]>([]);
@@ -30,11 +35,46 @@ export default function App() {
   const [sessionsError, setSessionsError] = useState(false);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [activeCardData, setActiveCardData] = useState<any>(null);
-  const [userProfile, setUserProfile] = useState<{ name: string; email: string } | null>(() => {
-    const name = window.localStorage.getItem('synapse_user_name');
-    const email = window.localStorage.getItem('synapse_user_email');
-    return name && email ? { name, email } : null;
-  });
+  const [userProfile, setUserProfile] = useState<{ name: string; email: string } | null>(null);
+  const userId = authUser?.id;
+  const userEmail = authUser?.email || '';
+  const metadata = authUser?.user_metadata || {};
+  const profileName = typeof metadata.full_name === 'string'
+    ? metadata.full_name
+    : typeof metadata.name === 'string'
+      ? metadata.name
+      : userEmail.split('@')[0] || 'Synapse User';
+
+  useEffect(() => {
+    if (!supabase) {
+      setAuthLoading(false);
+      return;
+    }
+
+    let active = true;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setAuthUser(session?.user ?? null);
+      setAuthLoading(false);
+    });
+
+    void supabase.auth.getSession()
+      .then(({ data, error }) => {
+        if (error) throw error;
+        if (active) setAuthUser(data.session?.user ?? null);
+      })
+      .catch((error: unknown) => {
+        console.error('Unable to restore Supabase session:', error);
+        if (active) setAuthUser(null);
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
 
   const loadSessions = useCallback(async () => {
     setSessionsLoading(true);
@@ -56,44 +96,31 @@ export default function App() {
     }
   }, []);
 
-  const loadProfile = useCallback(async () => {
+  const updateProfileOnBackend = useCallback(async (userId: string, name: string) => {
     try {
-      const response = await authFetch(`/users/${getStoredUserId()}`);
-      if (response.ok) {
-        const data = await response.json();
-        if (data && data.email) {
-          setUserProfile({
-            name: data.name || 'Synapse User',
-            email: data.email || 'user@synapse.local'
-          });
-          window.localStorage.setItem('synapse_user_name', data.name || 'Synapse User');
-          window.localStorage.setItem('synapse_user_email', data.email || 'user@synapse.local');
-        }
-      }
-    } catch (error) {
-      console.error('Unable to load user profile:', error);
-    }
-  }, []);
-
-  const updateProfileOnBackend = async (name: string, email: string) => {
-    try {
-      await authFetch(`/users/${getStoredUserId()}`, {
+      const response = await authFetch(`/users/${userId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, email }),
+        body: JSON.stringify({ name }),
       });
+      if (!response.ok) throw new Error('Unable to synchronize your profile.');
     } catch (error) {
       console.error('Unable to update profile on backend:', error);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    window.localStorage.setItem('synapse_authenticated', String(isAuthenticated));
-    if (isAuthenticated) {
-      loadSessions();
-      loadProfile();
+    if (!userId) {
+      setUserProfile(null);
+      setSessions([]);
+      setActiveSessionId(null);
+      return;
     }
-  }, [isAuthenticated, loadSessions, loadProfile]);
+
+    setUserProfile({ name: profileName, email: userEmail });
+    void loadSessions();
+    void updateProfileOnBackend(userId, profileName);
+  }, [userId, userEmail, profileName, loadSessions, updateProfileOnBackend]);
 
   const handleCardClick = (type: string, data: any) => {
     setActiveCardData(data);
@@ -128,40 +155,14 @@ export default function App() {
     setActiveCardData(null);
   };
 
-  const handleLogin = (email: string) => {
-    const defaultName = email.split('@')[0];
-    const capitalizedName = defaultName.charAt(0).toUpperCase() + defaultName.slice(1);
-    
-    // Generate and store deterministic user ID from email
-    const userId = getDeterministicUUID(email);
-    window.localStorage.setItem('synapse_user_id', userId);
+  const handleLogout = async () => {
+    if (!supabase) return;
 
-    window.localStorage.setItem('synapse_user_name', capitalizedName);
-    window.localStorage.setItem('synapse_user_email', email);
-    setUserProfile({ name: capitalizedName, email });
-    setIsAuthenticated(true);
-    updateProfileOnBackend(capitalizedName, email);
-  };
-
-  const handleRegister = (name: string, email: string) => {
-    // Generate and store deterministic user ID from email
-    const userId = getDeterministicUUID(email);
-    window.localStorage.setItem('synapse_user_id', userId);
-
-    window.localStorage.setItem('synapse_user_name', name);
-    window.localStorage.setItem('synapse_user_email', email);
-    setUserProfile({ name, email });
-    setIsAuthenticated(true);
-    updateProfileOnBackend(name, email);
-  };
-
-  const handleLogout = () => {
-    window.localStorage.removeItem('synapse_authenticated');
-    window.localStorage.removeItem('synapse_user_name');
-    window.localStorage.removeItem('synapse_user_email');
-    window.localStorage.removeItem('synapse_user_id');
-    setUserProfile(null);
-    setIsAuthenticated(false);
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      console.error('Unable to sign out:', error);
+      return;
+    }
     setCurrentView('chat');
     setActiveSessionId(null);
   };
@@ -209,13 +210,17 @@ export default function App() {
 
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/login" element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <LoginPage onLogin={handleLogin} />} />
-        <Route path="/register" element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <RegisterPage onRegister={handleRegister} />} />
-        <Route path="/dashboard" element={isAuthenticated ? renderAuthenticatedApp() : <Navigate to="/login" replace />} />
-        <Route path="/" element={isAuthenticated ? renderAuthenticatedApp() : <Navigate to="/login" replace />} />
-        <Route path="*" element={<Navigate to={isAuthenticated ? '/dashboard' : '/login'} replace />} />
-      </Routes>
+      {authLoading ? (
+        <div className="flex h-screen items-center justify-center text-slate-600">Restoring session...</div>
+      ) : (
+        <Routes>
+          <Route path="/login" element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <LoginPage />} />
+          <Route path="/register" element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <RegisterPage />} />
+          <Route path="/dashboard" element={isAuthenticated ? renderAuthenticatedApp() : <Navigate to="/login" replace />} />
+          <Route path="/" element={isAuthenticated ? renderAuthenticatedApp() : <Navigate to="/login" replace />} />
+          <Route path="*" element={<Navigate to={isAuthenticated ? '/dashboard' : '/login'} replace />} />
+        </Routes>
+      )}
     </BrowserRouter>
   );
 }
